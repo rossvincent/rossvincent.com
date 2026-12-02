@@ -5,6 +5,7 @@ import { parsePipeline, type PipelineData } from "./parse-pipeline";
 import { parseDecisions, type DecisionItem } from "./parse-decisions";
 import { parseSocial, type SocialData } from "./parse-social";
 import { parseChangelog, type ChangelogEntry } from "./parse-changelog";
+import { parseNext, type NextData } from "./parse-next";
 
 export interface BoardData {
   active: ActiveBoardData;
@@ -12,6 +13,9 @@ export interface BoardData {
   decisions: DecisionItem[];
   social: SocialData;
   changelog: ChangelogEntry[];
+  // The one thing, read from the board:next block in ACTIVE.md. Null when
+  // Claude has not written one yet.
+  next: NextData | null;
 }
 
 // Five fetches in parallel, not sequential - GitHub's rate limit (5,000/hr
@@ -35,5 +39,6 @@ export async function getBoardData(): Promise<BoardData> {
     decisions: parseDecisions(decisionsText),
     social: parseSocial(socialText),
     changelog: parseChangelog(changelogText),
+    next: parseNext(activeText),
   };
 }

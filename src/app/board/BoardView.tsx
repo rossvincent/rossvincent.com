@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { BoardData } from "./lib/get-board-data";
 import type { TaskItem, BlockedItem, DateItem } from "./lib/parse-active";
 import type { DecisionItem } from "./lib/parse-decisions";
+import type { NextData } from "./lib/parse-next";
+import { longDate, pickedLabel } from "./lib/when";
 import { logout } from "./actions";
 import "./board.css";
 
@@ -67,8 +69,13 @@ export default function BoardView({ data }: { data: BoardData }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [ticks, setTicks] = useState<Set<string>>(new Set());
   const [hydrated, setHydrated] = useState(false);
+  // The page opens on the one thing every time, so this is not remembered.
+  // With no pick to show, everything is open from the start.
+  const [everything, setEverything] = useState(data.next === null);
+  const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
+    setNow(Date.now());
     setFilters(readStored("filters", DEFAULT_FILTERS));
     setFocus(readStored("focus", false));
     setOpen(new Set(readStored<string[]>("open", [])));
@@ -204,8 +211,10 @@ export default function BoardView({ data }: { data: BoardData }) {
       <div className="bar">
         <div className="bar-inner">
           <span className="brand">
-            rossvincent.com/board &middot; as of {meta.asOf}
+            Board &middot; as of {meta.asOf}
           </span>
+          {everything && (
+          <>
           <input
             className="search"
             type="search"
@@ -249,10 +258,28 @@ export default function BoardView({ data }: { data: BoardData }) {
           <button className="chip" type="button" onClick={resetAll}>
             Reset
           </button>
+          </>
+          )}
         </div>
       </div>
 
       <div className="wrap">
+        <OneThing next={data.next} now={now} />
+
+        {data.next && (
+          <button
+            className="more"
+            type="button"
+            aria-expanded={everything}
+            aria-controls="everything"
+            onClick={() => setEverything((v) => !v)}
+          >
+            {everything ? "Show less" : "See everything"}
+          </button>
+        )}
+
+        {everything && (
+        <div id="everything">
         <section className="hero">
           <div>
             <p className="eyebrow">{gate.eyebrow}</p>
@@ -265,7 +292,7 @@ export default function BoardView({ data }: { data: BoardData }) {
                 <span className="count-unit">{countdown.past ? "  overdue" : "  to go"}</span>
               </div>
             )}
-            <p className="hero-label">The next thing to do</p>
+            <p className="hero-label">Next step on the gate</p>
             <p className="hero-step">{gate.steps[0] ?? gate.title}</p>
             <p className="gate-title">{gate.title}</p>
             <p className="when">{gate.when}</p>
@@ -429,8 +456,85 @@ export default function BoardView({ data }: { data: BoardData }) {
             Log out
           </button>
         </p>
+        </div>
+        )}
       </div>
     </div>
+  );
+}
+
+// The front card. It shows the same pick as the claude.ai board and the
+// morning email, read from the board:next block in ACTIVE.md. This page
+// saves nothing, so the other picks are listed underneath rather than
+// stepped through with Done and Not now.
+function OneThing({ next, now }: { next: NextData | null; now: number | null }) {
+  const pick = next?.picks[0];
+
+  if (!next || !pick) {
+    return (
+      <section className="one cleared" aria-labelledby="one-thing">
+        <p className="one-label">The one thing</p>
+        <h1 id="one-thing">Nothing has been picked yet</h1>
+        <p className="one-why">
+          Say &ldquo;what&rsquo;s next&rdquo; in a MyOS session and Claude will pick one.
+          Everything else is below.
+        </p>
+      </section>
+    );
+  }
+
+  const question = pick.kind === "question";
+  const when = pickedLabel(next.picked, now);
+  let pickedText = when.text;
+  let stale = when.stale;
+  if (pick.since && next.picked && pick.since !== next.picked.slice(0, 10)) {
+    pickedText += ". On the card since " + longDate(pick.since);
+    const sinceMs = Date.parse(pick.since + "T00:00");
+    if (now !== null && !isNaN(sinceMs) && now - sinceMs > 3 * 864e5) stale = true;
+  }
+  const rest = next.picks.slice(1);
+
+  return (
+    <section className="one" aria-labelledby="one-thing">
+      <p className="one-label">{question ? "One question first" : "The one thing"}</p>
+      <h1 id="one-thing">{pick.thing}</h1>
+      {pick.why && <p className="one-why">{pick.why}</p>}
+
+      <dl className="one-facts">
+        {pick.done && (
+          <div className="wide">
+            <dt>Done means</dt>
+            <dd>{pick.done}</dd>
+          </div>
+        )}
+        {pick.about && (
+          <div>
+            <dt>About</dt>
+            <dd>{pick.about}</dd>
+          </div>
+        )}
+        <div className={stale ? "stale" : undefined}>
+          <dt>Picked</dt>
+          <dd>{pickedText}</dd>
+        </div>
+      </dl>
+
+      {rest.length > 0 && (
+        <div className="one-after">
+          <p className="one-label quiet">After that</p>
+          <ul>
+            {rest.map((p) => (
+              <li key={p.id}>
+                {p.kind === "question" && <span className="one-q">Question</span>}
+                {p.thing}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <p className="one-note">Done and Not now stay on the claude.ai board for now.</p>
+    </section>
   );
 }
 
